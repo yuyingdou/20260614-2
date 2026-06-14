@@ -1,12 +1,14 @@
-"""Chat API with SSE streaming."""
+"""Chat API with SSE streaming — messages persisted to SQLite."""
 import json
 import asyncio
+from datetime import datetime
 from fastapi import APIRouter, Request
 from sse_starlette.sse import EventSourceResponse
-from app.models.schemas import ChatRequest
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+from app.models.database import async_session
+from app.models.schemas import ChatRequest, SessionModel, MessageModel, new_id
 from app.agents.engine import get_engine
-from app.routers.sessions import _sessions, _messages
-from datetime import datetime
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -19,54 +21,63 @@ async def chat_stream_options():
 
 @router.post("/stream")
 async def chat_stream(request: ChatRequest):
-    """SSE streaming chat endpoint."""
+    """SSE streaming chat endpoint. All data persisted to SQLite."""
     session_id = request.session_id
     user_message = request.message
+    now = datetime.now()
 
-    # Auto-create session if not exists (frontend may create locally)
-    now = datetime.now().isoformat()
-    if session_id not in _sessions:
-        _sessions[session_id] = {
-            "id": session_id,
-            "title": user_message[:30] + ("..." if len(user_message) > 30 else ""),
-            "created_at": now,
-            "updated_at": now,
-            "active_skill": None,
-        }
-    if session_id not in _messages:
-        _messages[session_id] = []
+    async with async_session() as db:
+        # ── Ensure session exists in DB ──
+        result = await db.execute(
+            select(SessionModel)
+            .options(selectinload(SessionModel.messages))
+            .where(SessionModel.id == session_id)
+        )
+        session = result.scalar_one_or_none()
 
-    # Get history
-    history = _messages.get(session_id, [])
-    history_for_llm = [
-        {"role": m["role"], "content": m["content"]}
-        for m in history
-    ]
+        if session is None:
+            session = SessionModel(
+                id=session_id,
+                title=user_message[:30] + ("..." if len(user_message) > 30 else ""),
+            )
+            db.add(session)
+            await db.flush()
 
-    # Save user message
-    user_msg = {
-        "id": f"msg_{now}",
-        "session_id": session_id,
-        "role": "user",
-        "content": user_message,
-        "sources": [],
-        "created_at": now,
-    }
-    _messages[session_id].append(user_msg)
+        # ── Save user message ──
+        user_msg = MessageModel(
+            id=new_id(),
+            session_id=session_id,
+            role="user",
+            content=user_message,
+            sources=[],
+        )
+        db.add(user_msg)
 
-    # Update session
-    _sessions[session_id]["updated_at"] = now
-    # Auto-title: use first ~30 chars of first user message
-    if _sessions[session_id]["title"] == "新对话" and len(_messages[session_id]) <= 2:
-        _sessions[session_id]["title"] = user_message[:30] + ("..." if len(user_message) > 30 else "")
+        # ── Update session timestamp and auto-title ──
+        session.updated_at = now
+        if session.title == "新对话":
+            # Auto-title from first message
+            msg_count_result = await db.execute(
+                select(MessageModel).where(MessageModel.session_id == session_id)
+            )
+            msg_count = len(msg_count_result.scalars().all())
+            if msg_count <= 2:
+                session.title = user_message[:30] + ("..." if len(user_message) > 30 else "")
+
+        await db.commit()
+
+        # ── Build history for LLM ──
+        history_for_llm = [
+            {"role": m.role, "content": m.content}
+            for m in session.messages
+        ]
 
     engine = get_engine()
 
     full_response = ""
-    sources = []
 
     async def event_generator():
-        nonlocal full_response, sources
+        nonlocal full_response
         try:
             async for event in engine.chat_stream(
                 session_id=session_id,
@@ -88,20 +99,27 @@ async def chat_stream(request: ChatRequest):
                         ensure_ascii=False,
                     ),
                 }
-
-                # Small delay to prevent overwhelming the client
                 await asyncio.sleep(0.01)
 
-            # Save assistant message after stream completes
-            assistant_msg = {
-                "id": f"msg_{datetime.now().isoformat()}",
-                "session_id": session_id,
-                "role": "assistant",
-                "content": full_response,
-                "sources": sources,
-                "created_at": datetime.now().isoformat(),
-            }
-            _messages[session_id].append(assistant_msg)
+            # ── Save assistant message to DB ──
+            if full_response:
+                async with async_session() as db:
+                    assistant_msg = MessageModel(
+                        id=new_id(),
+                        session_id=session_id,
+                        role="assistant",
+                        content=full_response,
+                        sources=[],
+                    )
+                    db.add(assistant_msg)
+                    # Update session timestamp
+                    result = await db.execute(
+                        select(SessionModel).where(SessionModel.id == session_id)
+                    )
+                    s = result.scalar_one_or_none()
+                    if s:
+                        s.updated_at = datetime.now()
+                    await db.commit()
 
         except Exception as e:
             yield {

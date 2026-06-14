@@ -197,6 +197,14 @@ export async function fetchDocuments(category?: string): Promise<DocumentListRes
   return res.json();
 }
 
+/** Encode a document path for URLs: keep "/" as separator, encode each segment */
+function encodeDocPath(docId: string): string {
+  return docId
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+}
+
 export async function fetchDocumentContent(docId: string): Promise<{
   id: string;
   content: string | null;
@@ -204,13 +212,13 @@ export async function fetchDocumentContent(docId: string): Promise<{
   size_bytes: number;
   binary?: boolean;
 }> {
-  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(docId)}`);
+  const res = await fetch(`${API_BASE}/api/documents/${encodeDocPath(docId)}`);
   if (!res.ok) throw new Error("Document not found");
   return res.json();
 }
 
 export async function deleteDocument(docId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(docId)}`, {
+  const res = await fetch(`${API_BASE}/api/documents/${encodeDocPath(docId)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error("Failed to delete document");
@@ -227,15 +235,32 @@ export async function pushContentToFeishu(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title, content, content_type }),
   });
-  if (!res.ok) throw new Error("推送飞书失败");
+  if (!res.ok) {
+    let detail = "推送飞书失败";
+    try {
+      const errData = await res.json();
+      // Extract nested detail from backend response
+      if (errData.detail?.detail) detail = errData.detail.detail;
+      else if (errData.detail) detail = typeof errData.detail === "string" ? errData.detail : JSON.stringify(errData.detail);
+    } catch {}
+    throw new Error(detail);
+  }
   return res.json();
 }
 
 export async function pushDocumentToFeishu(docId: string): Promise<{ success: boolean; doc_id?: string; url?: string }> {
-  const res = await fetch(`${API_BASE}/api/documents/push-to-feishu/${encodeURIComponent(docId)}`, {
+  const res = await fetch(`${API_BASE}/api/documents/push-to-feishu/${encodeDocPath(docId)}`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error("推送飞书失败");
+  if (!res.ok) {
+    let detail = "推送飞书失败";
+    try {
+      const errData = await res.json();
+      if (errData.detail?.detail) detail = errData.detail.detail;
+      else if (errData.detail) detail = typeof errData.detail === "string" ? errData.detail : JSON.stringify(errData.detail);
+    } catch {}
+    throw new Error(detail);
+  }
   return res.json();
 }
 

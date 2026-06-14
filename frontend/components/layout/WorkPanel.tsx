@@ -24,17 +24,18 @@ const PLATFORM_LABELS: Record<string, string> = {
 export default function WorkPanel() {
   const { activePanelView, panelData, setActivePanel } = useAppStore();
 
+  /* ── Empty state ── */
   if (!activePanelView) {
     return (
-      <div className="w-[360px] bg-white border-l border-slate-200 flex flex-col h-full shrink-0">
+      <div className="w-[360px] bg-card border-l border-border-thin flex flex-col h-full shrink-0">
         <div className="flex-1 flex items-center justify-center p-8">
-          <div className="text-center text-slate-400">
-            <FolderOpen className="w-12 h-12 mx-auto mb-3 opacity-40" />
-            <p className="text-sm font-medium mb-1">工作面板</p>
-            <p className="text-xs leading-relaxed">
-              对话中的结构化产出将在此展示
-              <br />
-              如洞察报告、PRD 文件树、来源详情等
+          <div className="text-center text-text-muted">
+            <div className="w-12 h-12 rounded-xl bg-cream flex items-center justify-center mx-auto mb-4">
+              <FolderOpen className="w-6 h-6 opacity-30" />
+            </div>
+            <p className="text-sm font-medium mb-1.5 text-text-secondary">工作面板</p>
+            <p className="text-xs leading-relaxed max-w-[200px]">
+              对话中生成的结构化产出将在此展示，如洞察报告、来源详情、PRD 文件树等
             </p>
           </div>
         </div>
@@ -42,39 +43,48 @@ export default function WorkPanel() {
     );
   }
 
+  /* ── Active panel ── */
   return (
-    <div className="w-[360px] bg-white border-l border-slate-200 flex flex-col h-full shrink-0">
+    <div className="w-[360px] bg-card border-l border-border-thin flex flex-col h-full shrink-0 panel-slide-in">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-        <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border-thin">
+        <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2.5">
           {activePanelView === "source" && (
             <>
-              <ExternalLink className="w-4 h-4 text-indigo-500" />
+              <div className="w-6 h-6 rounded-md bg-info-bg flex items-center justify-center">
+                <ExternalLink className="w-3.5 h-3.5 text-info" />
+              </div>
               来源详情
             </>
           )}
           {activePanelView === "insight" && (
             <>
-              <FileText className="w-4 h-4 text-indigo-500" />
+              <div className="w-6 h-6 rounded-md bg-accent-bg flex items-center justify-center">
+                <FileText className="w-3.5 h-3.5 text-accent" />
+              </div>
               洞察报告
             </>
           )}
           {activePanelView === "prd-tree" && (
             <>
-              <FileText className="w-4 h-4 text-indigo-500" />
+              <div className="w-6 h-6 rounded-md bg-success-bg flex items-center justify-center">
+                <FileText className="w-3.5 h-3.5 text-success" />
+              </div>
               PRD 文件树
             </>
           )}
           {activePanelView === "files" && (
             <>
-              <FolderOpen className="w-4 h-4 text-indigo-500" />
+              <div className="w-6 h-6 rounded-md bg-accent-bg flex items-center justify-center">
+                <FolderOpen className="w-3.5 h-3.5 text-accent" />
+              </div>
               文件管理
             </>
           )}
         </h3>
         <button
           onClick={() => setActivePanel(null)}
-          className="text-slate-400 hover:text-slate-600 transition-colors"
+          className="text-text-muted hover:text-text-primary p-1 rounded-md hover:bg-cream transition-all duration-200"
         >
           <X className="w-4 h-4" />
         </button>
@@ -101,19 +111,20 @@ export default function WorkPanel() {
   );
 }
 
-// ── Source Detail ────────────────────────────────────────
+/* ── Source Detail ── */
+
 function SourceDetail({ source }: { source: Record<string, string> }) {
   return (
-    <div className="space-y-4 animate-fade-in">
+    <div className="space-y-5 animate-fade-in">
       <div>
         <span
           className={cn(
-            "inline-block px-2 py-0.5 rounded text-xs font-semibold",
+            "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold",
             source.platform === "X"
-              ? "bg-red-100 text-red-700"
+              ? "bg-danger-bg text-danger"
               : source.platform === "Z"
-              ? "bg-blue-100 text-blue-700"
-              : "bg-yellow-100 text-yellow-700"
+              ? "bg-info-bg text-info"
+              : "bg-accent-bg text-accent-dim"
           )}
         >
           {PLATFORM_LABELS[source.platform] || "来源"} · {source.id}
@@ -121,13 +132,13 @@ function SourceDetail({ source }: { source: Record<string, string> }) {
       </div>
 
       <div>
-        <h4 className="text-xs text-slate-500 mb-1 font-medium">标题</h4>
-        <p className="text-sm text-slate-800 font-medium">{source.title}</p>
+        <h4 className="text-[10px] text-text-muted mb-1.5 uppercase tracking-[0.06em] font-semibold">标题</h4>
+        <p className="text-sm text-text-primary font-medium leading-relaxed">{source.title}</p>
       </div>
 
       <div>
-        <h4 className="text-xs text-slate-500 mb-1 font-medium">原文片段</h4>
-        <div className="text-sm text-slate-700 leading-relaxed bg-slate-50 rounded-lg p-3 border border-slate-100">
+        <h4 className="text-[10px] text-text-muted mb-1.5 uppercase tracking-[0.06em] font-semibold">原文片段</h4>
+        <div className="text-sm text-text-secondary leading-relaxed bg-cream rounded-lg p-3.5 border border-border-thin">
           {source.snippet}
         </div>
       </div>
@@ -137,7 +148,7 @@ function SourceDetail({ source }: { source: Record<string, string> }) {
           href={source.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1.5 text-sm text-indigo-500 hover:text-indigo-600 font-medium"
+          className="inline-flex items-center gap-1.5 text-sm text-accent hover:text-accent-dim font-medium transition-colors"
         >
           <ExternalLink className="w-3.5 h-3.5" />
           跳转原文
@@ -146,8 +157,8 @@ function SourceDetail({ source }: { source: Record<string, string> }) {
 
       {source.collected_at && (
         <div>
-          <h4 className="text-xs text-slate-500 mb-1 font-medium">采集时间</h4>
-          <p className="text-xs text-slate-600">
+          <h4 className="text-[10px] text-text-muted mb-1 uppercase tracking-[0.06em] font-semibold">采集时间</h4>
+          <p className="text-xs text-text-secondary">
             {new Date(source.collected_at).toLocaleString("zh-CN")}
           </p>
         </div>
@@ -156,7 +167,8 @@ function SourceDetail({ source }: { source: Record<string, string> }) {
   );
 }
 
-// ── Insight Detail ───────────────────────────────────────
+/* ── Insight Detail ── */
+
 function InsightDetail({ data }: { data: string | Record<string, unknown> }) {
   return (
     <div className="animate-fade-in">
@@ -167,19 +179,20 @@ function InsightDetail({ data }: { data: string | Record<string, unknown> }) {
   );
 }
 
-// ── PRD Tree Detail ──────────────────────────────────────
+/* ── PRD Tree Detail ── */
+
 const PRD_MODULES = [
   { filename: "README.md", title: "文件清单与一致性报告" },
-  { filename: "01_背景与目标.md", title: "一、背景" },
+  { filename: "01_背景与目标.md", title: "一、背景与目标" },
   { filename: "02_需求描述.md", title: "二、需求描述" },
   { filename: "03_业务流程图.md", title: "三、业务流程图" },
   { filename: "04_系统流程图.md", title: "四、系统流程图" },
   { filename: "05_模型选型.md", title: "五、模型选型" },
-  { filename: "06_Prompt工程设计.md", title: "六、Prompt 工程设计" },
+  { filename: "06_Prompt工程设计.md", title: "六、Prompt工程设计" },
   { filename: "07_训练数据集.md", title: "七、训练数据集" },
   { filename: "08_评测体系.md", title: "八、评测体系" },
   { filename: "09_效果保障与稳定性策略.md", title: "九、效果保障与稳定性策略" },
-  { filename: "10_AI专项风险清单.md", title: "十、AI 专项风险清单" },
+  { filename: "10_AI专项风险清单.md", title: "十、AI专项风险清单" },
   { filename: "11_附录.md", title: "十一、附录" },
 ];
 
@@ -189,27 +202,28 @@ function PrdTreeDetail({ data }: { data: Record<string, unknown> }) {
 
   return (
     <div className="animate-fade-in space-y-1">
-      <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 mb-3 px-1">
-        <FolderOpen className="w-4 h-4 text-indigo-500" />
+      <div className="flex items-center gap-2 text-sm font-semibold text-text-primary mb-3 px-1.5">
+        <FolderOpen className="w-4 h-4 text-accent" />
         PRD_{productName}/
       </div>
 
-      {modules.map((mod: { filename: string; title?: string; exists?: boolean; size_kb?: number }, _i: number) => (
+      {modules.map((mod) => (
         <button
           key={mod.filename}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-sm
-                     hover:bg-slate-50 text-slate-700 transition-colors group"
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-sm
+                     hover:bg-cream text-text-secondary hover:text-text-primary
+                     transition-all duration-200 group"
         >
-          <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-500" />
-          <FileText className="w-3.5 h-3.5 text-slate-400" />
+          <ChevronRight className="w-3.5 h-3.5 text-text-muted group-hover:text-accent transition-colors" />
+          <FileText className="w-3.5 h-3.5 text-text-muted" />
           <span className="flex-1 text-xs">{mod.title || mod.filename}</span>
           {mod.exists !== undefined && (
             <span
               className={cn(
                 "text-[10px] px-1.5 py-0.5 rounded-full font-medium",
                 mod.exists
-                  ? "bg-green-100 text-green-700"
-                  : "bg-slate-100 text-slate-400"
+                  ? "bg-success-bg text-success"
+                  : "bg-cream text-text-muted"
               )}
             >
               {mod.exists ? "已生成" : "待生成"}
@@ -218,11 +232,12 @@ function PrdTreeDetail({ data }: { data: Record<string, unknown> }) {
         </button>
       ))}
 
-      <div className="pt-3 mt-3 border-t border-slate-200">
+      <div className="pt-4 mt-4 border-t border-border-thin">
         <button
           className="w-full flex items-center justify-center gap-2 px-4 py-2.5
-                     bg-indigo-500 text-white text-sm rounded-lg hover:bg-indigo-600
-                     transition-colors font-medium"
+                     bg-accent text-white text-sm rounded-lg hover:bg-accent-dim
+                     transition-all duration-200 font-medium shadow-sm hover:shadow-md
+                     active:scale-[0.98]"
         >
           <Download className="w-4 h-4" />
           下载 ZIP 包

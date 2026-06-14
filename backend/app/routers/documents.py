@@ -209,7 +209,7 @@ async def push_document_to_feishu(req: FeishuPushRequest):
         content_type=req.content_type,
     )
     if "error" in result:
-        raise HTTPException(status_code=500, detail=result)
+        raise HTTPException(status_code=500, detail=result.get("detail", result["error"]))
     return result
 
 
@@ -234,5 +234,5 @@ async def push_existing_doc_to_feishu(doc_id: str):
         content_type=content_type,
     )
     if "error" in result:
-        raise HTTPException(status_code=500, detail=result)
+        raise HTTPException(status_code=500, detail=result.get("detail", result["error"]))
     return result

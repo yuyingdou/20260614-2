@@ -1,15 +1,24 @@
 """Feishu (Lark) API integration — push documents to Feishu Docs."""
 from __future__ import annotations
+import asyncio
 import json
 import re
+import time
 import httpx
 from app.config import get_settings
 
 FEISHU_BASE = "https://open.feishu.cn/open-apis"
 
+# ── Token cache (avoid regenerating on every request) ──
+_token_cache: dict = {"token": "", "expires_at": 0}
+
 
 async def _get_tenant_token() -> str:
-    """Get tenant_access_token using app credentials."""
+    """Get tenant_access_token using app credentials (with cache)."""
+    # Return cached token if still valid (with 60s safety margin)
+    if _token_cache["token"] and time.time() < _token_cache["expires_at"] - 60:
+        return _token_cache["token"]
+
     settings = get_settings()
     if not settings.feishu_app_id or not settings.feishu_app_secret:
         raise ValueError("Feishu App ID or App Secret not configured")
@@ -25,7 +34,10 @@ async def _get_tenant_token() -> str:
         data = resp.json()
         if data.get("code") != 0:
             raise Exception(f"Feishu auth failed: {data.get('msg', 'unknown')}")
-        return data["tenant_access_token"]
+        _token_cache["token"] = data["tenant_access_token"]
+        # Token typically expires in ~2h; the API returns `expire` in seconds
+        _token_cache["expires_at"] = time.time() + data.get("expire", 7000)
+        return _token_cache["token"]
 
 
 def _strip_html(text: str) -> list[str]:
@@ -41,15 +53,68 @@ def _strip_html(text: str) -> list[str]:
 
 
 def _split_markdown(content: str) -> list[str]:
-    """Split markdown into paragraphs suitable for Feishu blocks."""
+    """Split markdown into paragraphs suitable for Feishu blocks.
+
+    Preserves multi-line paragraphs, code blocks, and tables as coherent units.
+    Only splits by ``\\n`` when lines are distinct markdown items (headings,
+    list items, horizontal rules).
+    """
     raw_paras = content.split("\n\n")
-    paragraphs = []
+    paragraphs: list[str] = []
+    in_code_block = False
+
     for rp in raw_paras:
         rp = rp.strip()
         if not rp:
             continue
-        sub = [s.strip() for s in rp.split("\n") if s.strip()]
-        paragraphs.extend(sub)
+
+        # ── Code fence blocks: keep entire block as one unit ──
+        if rp.startswith("```"):
+            in_code_block = not in_code_block
+            paragraphs.append(rp)
+            continue
+
+        if in_code_block:
+            paragraphs.append(rp)
+            continue
+
+        # ── Single line ──
+        lines = [l.strip() for l in rp.split("\n") if l.strip()]
+        if len(lines) == 1:
+            paragraphs.append(lines[0])
+            continue
+
+        # ── Multi-line: check if lines are distinct markdown items ──
+        # Lines starting with these markers are independent items
+        md_markers = ("#", "- ", "* ", "> ", "|", "---", "***", "___",
+                       "1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. ", "9. ")
+
+        has_markers = any(
+            any(l.startswith(m) for m in md_markers)
+            for l in lines
+        )
+        is_table = all("|" in l for l in lines) if lines else False
+
+        if is_table:
+            # Keep table as a single block (use pipe-delimited text)
+            paragraphs.append("\n".join(lines))
+        elif has_markers:
+            # Split into individual items for list/heading lines,
+            # but keep sub-lines with their parent item
+            grouped: list[str] = []
+            for line in lines:
+                if any(line.startswith(m) for m in md_markers):
+                    grouped.append(line)
+                elif grouped:
+                    # Continuation of previous item — append to it
+                    grouped[-1] = grouped[-1] + " " + line
+                else:
+                    grouped.append(line)
+            paragraphs.extend(grouped)
+        else:
+            # Regular multi-line paragraph — keep together
+            paragraphs.append(" ".join(lines))
+
     return paragraphs
 
 
@@ -58,29 +123,56 @@ def _para_to_block(para: str, content_type: str) -> dict:
 
     Uses block_type 2 (text) for bullets/quotes since those complex types
     require nested parent structures. Headings use proper heading types.
+    Code blocks are rendered as monospace text.
     """
     block_type = 2  # text
     text_content = para
+    code_language = ""
 
-    if content_type == "markdown":
+    # ── Detect code fences ──
+    if para.startswith("```"):
+        parts = para.split("\n", 1)
+        fence_header = parts[0].strip()
+        code_language = fence_header[3:].strip()  # e.g. "mermaid", "python", ""
+        if len(parts) > 1:
+            text_content = parts[1]
+        else:
+            text_content = ""  # opening fence with no content
+        # If it's just a closing fence, skip
+        if not code_language and not text_content:
+            return None  # type: ignore — filtered out by caller
+        # Render as monospace code block
+        block_type = 2
+        if text_content:
+            text_content = f"[Code{f' ({code_language})' if code_language else ''}]\n{text_content}"
+
+    if content_type == "markdown" and not para.startswith("```"):
         if para.startswith("# "):
             block_type = 3; text_content = para[2:]
         elif para.startswith("## "):
             block_type = 4; text_content = para[3:]
         elif para.startswith("### "):
             block_type = 5; text_content = para[4:]
+        elif para.startswith("#### "):
+            block_type = 6; text_content = para[5:]
+        elif para.startswith("##### "):
+            block_type = 7; text_content = para[6:]
+        elif para.startswith("###### "):
+            block_type = 8; text_content = para[7:]
         elif para.startswith("- ") or para.startswith("* "):
-            text_content = "• " + para[2:]  # bullet as text
+            text_content = "• " + para[2:]
         elif para.startswith("> "):
-            text_content = "│ " + para[2:]   # quote as text
-        elif para.startswith("1. ") or para.startswith("2. "):
-            text_content = para  # numbered list as text
+            text_content = "│ " + para[2:]
+        elif para.startswith("---") or para.startswith("***") or para.startswith("___"):
+            text_content = "—" * 20  # horizontal rule placeholder
 
-    if len(text_content) > 4000:
-        text_content = text_content[:4000]
+    # Feishu text element has a 5000-char limit per text_run
+    MAX_CHARS = 4800
+    if len(text_content) > MAX_CHARS:
+        text_content = text_content[:MAX_CHARS] + "\n\n[... 内容过长已截断，建议在电脑上查看完整文档 ...]"
 
-    # Heading types use heading1/heading2/heading3 field, text uses text field
-    heading_map = {3: "heading1", 4: "heading2", 5: "heading3"}
+    heading_map = {3: "heading1", 4: "heading2", 5: "heading3",
+                   6: "heading4", 7: "heading5", 8: "heading6"}
     field = heading_map.get(block_type, "text")
 
     return {
@@ -102,17 +194,23 @@ async def create_feishu_doc(title: str, content: str, content_type: str = "markd
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
+    # Use a longer timeout for the batch push operations
+    client_timeout = httpx.Timeout(30.0, connect=15.0, read=45.0, write=45.0)
 
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with httpx.AsyncClient(timeout=client_timeout) as client:
         # Step 1: Create empty doc
         resp = await client.post(
             f"{FEISHU_BASE}/docx/v1/documents",
             headers=headers,
             json={"title": title},
         )
-        data = resp.json()
+        try:
+            data = resp.json()
+        except Exception:
+            raise Exception(f"创建飞书文档失败: HTTP {resp.status_code} — {resp.text[:300]}")
+
         if data.get("code") != 0:
-            raise Exception(f"Failed to create Feishu doc: {data.get('msg')}")
+            raise Exception(f"创建飞书文档失败: [{data.get('code')}] {data.get('msg', 'unknown')}")
 
         doc = data.get("data", {}).get("document", {})
         document_id = doc.get("document_id", "")
@@ -125,9 +223,13 @@ async def create_feishu_doc(title: str, content: str, content_type: str = "markd
             f"{FEISHU_BASE}/docx/v1/documents/{document_id}/blocks",
             headers=headers,
         )
-        blocks_data = resp2.json()
+        try:
+            blocks_data = resp2.json()
+        except Exception:
+            raise Exception(f"获取文档结构失败: HTTP {resp2.status_code}")
+
         if blocks_data.get("code") != 0:
-            raise Exception(f"Failed to get blocks: {blocks_data.get('msg')}")
+            raise Exception(f"获取文档结构失败: [{blocks_data.get('code')}] {blocks_data.get('msg')}")
 
         page_block_id = None
         for item in blocks_data.get("data", {}).get("items", []):
@@ -143,25 +245,74 @@ async def create_feishu_doc(title: str, content: str, content_type: str = "markd
         else:
             paragraphs = _split_markdown(content)
 
-        # Step 4: Build children blocks
+        # Step 4: Build children blocks (process ALL paragraphs)
         children = []
-        for para in paragraphs[:80]:
-            children.append(_para_to_block(para, content_type))
+        for para in paragraphs:
+            block = _para_to_block(para, content_type)
+            if block is not None:
+                children.append(block)
 
-        # Step 5: Add children blocks in batches of 20
-        BATCH = 20
+        # Step 5: Add children blocks in batches (with retry)
+        BATCH = 50
+        MAX_RETRIES = 3
+        blocks_pushed = 0
+
         for i in range(0, len(children), BATCH):
             batch = children[i:i + BATCH]
-            add_resp = await client.post(
-                f"{FEISHU_BASE}/docx/v1/documents/{document_id}/blocks/{page_block_id}/children",
-                headers=headers,
-                json={"children": batch},
-            )
-            add_data = add_resp.json()
-            if add_data.get("code") != 0:
-                raise Exception(f"Feishu block add failed: {add_data.get('msg')} - {json.dumps(add_data)[:200]}")
+            batch_num = i // BATCH + 1
 
-        return {"doc_id": document_id, "url": doc_url, "title": title}
+            # Small delay between batches to avoid frequency limits (99991400)
+            if batch_num > 1:
+                await _sleep(0.8)
+
+            for attempt in range(MAX_RETRIES):
+                add_resp = await client.post(
+                    f"{FEISHU_BASE}/docx/v1/documents/{document_id}/blocks/{page_block_id}/children",
+                    headers=headers,
+                    json={"children": batch, "index": -1},
+                )
+                try:
+                    add_data = add_resp.json()
+                except Exception:
+                    if attempt < MAX_RETRIES - 1:
+                        await _sleep(1.0 * (attempt + 1))
+                        continue
+                    raise Exception(f"飞书API返回异常 (batch {batch_num}): HTTP {add_resp.status_code}")
+
+                code = add_data.get("code", -1)
+                if code == 0:
+                    blocks_pushed += len(batch)
+                    break
+                elif code in (99991400, 99991600, 99991601):
+                    # Rate limit / frequency limit — retry with exponential backoff
+                    if attempt < MAX_RETRIES - 1:
+                        delay = 3.0 * (attempt + 1)
+                        await _sleep(delay)
+                        continue
+                    raise Exception(
+                        f"飞书API频率限制 (batch {batch_num}), "
+                        f"已重试{MAX_RETRIES}次仍失败: [{code}] {add_data.get('msg')}"
+                    )
+                elif code == 1254102:
+                    # Token expired — refresh and retry
+                    _token_cache["token"] = ""
+                    token = await _get_tenant_token()
+                    headers["Authorization"] = f"Bearer {token}"
+                    if attempt < MAX_RETRIES - 1:
+                        continue
+                    raise Exception(f"飞书Token过期重试失败 (batch {batch_num})")
+                else:
+                    raise Exception(
+                        f"飞书添加内容失败 (batch {batch_num}): "
+                        f"[{code}] {add_data.get('msg', 'unknown')}"
+                    )
+
+        return {"doc_id": document_id, "url": doc_url, "title": title, "blocks_pushed": blocks_pushed}
+
+
+def _sleep(seconds: float):
+    """Async sleep helper."""
+    return asyncio.sleep(seconds)
 
 
 async def push_to_feishu(title: str, content: str, content_type: str = "markdown") -> dict:
@@ -174,4 +325,6 @@ async def push_to_feishu(title: str, content: str, content_type: str = "markdown
         result = await create_feishu_doc(title, content, content_type)
         return {"success": True, **result}
     except Exception as e:
-        return {"error": "推送失败", "detail": str(e)}
+        error_msg = str(e) or f"{type(e).__name__}"
+        print(f"[Feishu Push Error] {type(e).__name__}: {error_msg}")
+        return {"error": "推送失败", "detail": error_msg}

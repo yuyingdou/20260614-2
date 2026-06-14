@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import {
   MessageSquare,
   Plus,
-  Upload,
   ChevronLeft,
   FolderOpen,
   Trash2,
+  PanelRightClose,
+  PanelRightOpen,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { fetchSessions, createSession, deleteSession, fetchSession, fetchSkills } from "@/lib/api";
@@ -31,13 +32,9 @@ export default function Sidebar() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    // Try to fetch from backend, fall back to local
     fetchSessions()
       .then(setSessions)
-      .catch(() => {
-        // Backend not available, use local
-      });
-
+      .catch(() => {});
     fetchSkills()
       .then(setSkills)
       .catch(() => {});
@@ -52,7 +49,6 @@ export default function Sidebar() {
       setCurrentSession(session.id);
       setMessages([]);
     } catch {
-      // Create local session if backend unavailable
       createLocalSession();
     }
     setLoading(false);
@@ -80,130 +76,149 @@ export default function Sidebar() {
     }
   };
 
+  /* ── Collapsed state ── */
   if (!sidebarOpen) {
     return (
-      <div className="w-12 bg-[var(--sidebar)] flex flex-col items-center py-3 gap-3">
+      <div className="w-12 bg-sidebar flex flex-col items-center py-3 gap-2 shrink-0 border-r border-sidebar-border">
         <button
           onClick={toggleSidebar}
-          className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors"
+          className="text-sidebar-muted hover:text-sidebar-fg p-1.5 rounded-md hover:bg-sidebar-hover transition-all duration-200"
           title="展开侧栏"
         >
-          <ChevronLeft className="w-4 h-4 rotate-180" />
+          <PanelRightOpen className="w-4 h-4" />
         </button>
         <button
           onClick={handleNewSession}
-          className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors"
+          className="text-sidebar-muted hover:text-sidebar-fg p-1.5 rounded-md hover:bg-sidebar-hover transition-all duration-200"
           title="新对话"
         >
           <Plus className="w-4 h-4" />
+        </button>
+        <div className="flex-1" />
+        <button
+          onClick={() => setActivePanel("files")}
+          className="text-sidebar-muted hover:text-sidebar-fg p-1.5 rounded-md hover:bg-sidebar-hover transition-all duration-200"
+          title="文件管理"
+        >
+          <FolderOpen className="w-3.5 h-3.5" />
         </button>
       </div>
     );
   }
 
+  /* ── Expanded state ── */
   return (
-    <div className="w-[260px] bg-[var(--sidebar)] text-[var(--sidebar-foreground)] flex flex-col h-full shrink-0">
-      {/* Header */}
-      <div className="p-3 flex items-center justify-between border-b border-white/10">
-        <h1 className="text-sm font-semibold tracking-wide">AI PM Workbench</h1>
+    <div className="w-[260px] bg-sidebar text-sidebar-fg flex flex-col h-full shrink-0 border-r border-sidebar-border">
+      {/* Branding */}
+      <div className="px-4 py-3.5 flex items-center justify-between border-b border-sidebar-border">
+        <div className="flex items-center gap-2.5">
+          <div className="w-6 h-6 rounded-md bg-accent/20 flex items-center justify-center ring-1 ring-accent/30">
+            <span className="text-accent text-[10px] font-bold tracking-tight">AI</span>
+          </div>
+          <span className="text-sm font-semibold tracking-tight text-sidebar-fg">
+            PM Workbench
+          </span>
+        </div>
         <button
           onClick={toggleSidebar}
-          className="text-slate-400 hover:text-white p-1 rounded transition-colors"
+          className="text-sidebar-muted hover:text-sidebar-fg p-1 rounded-md hover:bg-sidebar-hover transition-all duration-200"
           title="折叠侧栏"
         >
-          <ChevronLeft className="w-4 h-4" />
+          <PanelRightClose className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* New Session Button */}
-      <div className="p-3">
+      {/* New Session */}
+      <div className="px-3 py-3">
         <button
           onClick={handleNewSession}
           disabled={loading}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 text-sm transition-colors"
+          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg
+                     bg-sidebar-surface hover:bg-sidebar-hover
+                     text-sidebar-fg text-sm font-medium
+                     border border-sidebar-border
+                     transition-all duration-200
+                     hover:border-accent/30 hover:shadow-sm"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4 text-accent" />
           <span>新对话</span>
+          <span className="ml-auto text-[10px] text-sidebar-muted tracking-wider">⌘N</span>
         </button>
       </div>
 
       {/* Session List */}
-      <div className="flex-1 overflow-y-auto px-2">
-        <p className="px-2 py-1 text-xs text-slate-500 uppercase tracking-wider">
+      <div className="flex-1 overflow-y-auto sidebar-scroll px-2">
+        <p className="px-2.5 py-2 text-[10px] text-sidebar-muted uppercase tracking-[0.08em] font-semibold">
           会话历史
         </p>
         {sessions.length === 0 ? (
-          <p className="px-2 py-4 text-xs text-slate-500 text-center">
-            暂无会话，点击上方按钮开始
+          <p className="px-2.5 py-6 text-xs text-sidebar-muted text-center leading-relaxed">
+            暂无会话
+            <br />
+            <span className="text-[10px] opacity-60">点击上方按钮开始</span>
           </p>
         ) : (
-          sessions.map((session) => (
-            <button
-              key={session.id}
-              onClick={() => handleSelectSession(session.id)}
-              className={cn(
-                "w-full flex items-center gap-2 px-2 py-2 rounded-lg text-sm text-left transition-colors group",
-                currentSessionId === session.id
-                  ? "bg-white/10 text-white"
-                  : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-              )}
-            >
-              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate flex-1">{session.title}</span>
-              <Trash2
-                className="w-3 h-3 opacity-0 group-hover:opacity-100 hover:text-red-400 shrink-0"
-                onClick={(e) => handleDeleteSession(e, session.id)}
-              />
-            </button>
-          ))
+          <div className="space-y-0.5">
+            {sessions.map((session) => (
+              <button
+                key={session.id}
+                onClick={() => handleSelectSession(session.id)}
+                className={cn(
+                  "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-left transition-all duration-200 group",
+                  currentSessionId === session.id
+                    ? "bg-sidebar-surface text-sidebar-fg ring-1 ring-accent/20"
+                    : "text-sidebar-muted hover:bg-sidebar-surface/60 hover:text-sidebar-fg"
+                )}
+              >
+                <MessageSquare className="w-3 h-3 shrink-0 opacity-60" />
+                <span className="truncate flex-1 text-[12.5px]">{session.title}</span>
+                <Trash2
+                  className="w-3 h-3 opacity-0 group-hover:opacity-100 hover:text-danger transition-all shrink-0"
+                  onClick={(e) => handleDeleteSession(e, session.id)}
+                />
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
-      {/* Skills Section */}
-      <div className="p-2 border-t border-white/10">
-        <p className="px-2 py-1 text-xs text-slate-500 uppercase tracking-wider">
+      {/* Skills */}
+      <div className="px-3 py-2.5 border-t border-sidebar-border">
+        <p className="px-1 py-1.5 text-[10px] text-sidebar-muted uppercase tracking-[0.08em] font-semibold">
           可用技能
         </p>
         <div className="space-y-0.5">
           {(skills.length > 0 ? skills : [
-            { name: "insight-miner", display_name: "洞察矿工", icon: "pickaxe" },
-            { name: "prd-writer", display_name: "PRD写作者", icon: "file-text" },
+            { name: "insight-miner", display_name: "洞察矿工", icon: "pickaxe", description: "挖掘用户痛点" },
+            { name: "prd-writer", display_name: "PRD写作者", icon: "file-text", description: "撰写正式PRD" },
           ]).map((skill: any) => (
             <div
               key={skill.name}
-              className="flex items-center gap-2 px-2 py-1.5 rounded text-xs text-slate-400 hover:bg-white/5 cursor-pointer"
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs
+                         text-sidebar-muted hover:text-sidebar-fg hover:bg-sidebar-surface/60
+                         cursor-pointer transition-all duration-200"
               title={skill.description}
             >
-              <span className="w-4 h-4 flex items-center justify-center">
+              <span className="text-sm shrink-0">
                 {skill.icon === "pickaxe" ? "⛏️" : "📄"}
               </span>
-              <span>{skill.display_name}</span>
+              <span className="text-[12px]">{skill.display_name}</span>
             </div>
           ))}
         </div>
       </div>
 
       {/* File Management */}
-      <div className="p-2 border-t border-white/10">
-        <p className="px-2 py-1 text-xs text-slate-500 uppercase tracking-wider">
-          文件管理
-        </p>
+      <div className="px-3 py-2.5 border-t border-sidebar-border">
         <button
           onClick={() => setActivePanel("files")}
-          className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-xs text-slate-400 hover:bg-white/5 hover:text-slate-200 cursor-pointer transition-colors"
+          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs
+                     text-sidebar-muted hover:text-sidebar-fg hover:bg-sidebar-surface/60
+                     cursor-pointer transition-all duration-200"
         >
           <FolderOpen className="w-3.5 h-3.5" />
-          <span>浏览文档</span>
+          <span className="text-[12px]">浏览文档</span>
         </button>
-      </div>
-
-      {/* File Upload */}
-      <div className="p-3 border-t border-white/10">
-        <label className="flex items-center gap-2 px-3 py-2 rounded-lg border border-dashed border-slate-600 text-xs text-slate-500 hover:border-slate-400 hover:text-slate-300 cursor-pointer transition-colors">
-          <Upload className="w-3.5 h-3.5" />
-          <span>上传文件</span>
-          <input type="file" className="hidden" onChange={() => {}} />
-        </label>
       </div>
     </div>
   );

@@ -223,16 +223,19 @@ async def execute_insight_miner(
         max_tokens=8192,
     )
 
+    report_html = ""
     async for chunk in stream:
         if chunk.choices[0].delta.content:
+            token = chunk.choices[0].delta.content
+            report_html += token
             yield {
                 "event": "token",
-                "data": chunk.choices[0].delta.content,
+                "data": token,
             }
 
     # Save report
-    report_html = ""  # accumulated from streaming - in production, collect the full response
-    _save_report(session_id, topic, report_html)
+    if report_html:
+        _save_report(session_id, topic, report_html)
 
     yield {
         "event": "tool_result",
@@ -299,16 +302,37 @@ def _item_to_material(item: ScrapedItem, mid: int, angle: str) -> dict:
     }
 
 
-# In-memory pool storage (per session)
-_pools: dict[str, list[dict]] = {}
+# ── Material pool persistence (disk-backed, survives restarts) ──
+def _pool_path(session_id: str) -> str:
+    import os
+    from app.config import get_settings
+    settings = get_settings()
+    pool_dir = os.path.join(settings.artifact_path, session_id)
+    os.makedirs(pool_dir, exist_ok=True)
+    return os.path.join(pool_dir, "_material_pool.json")
 
 
 def _save_pool(session_id: str, pool: list[dict]):
-    _pools[session_id] = pool
+    """Save material pool to disk (JSON file in session directory)."""
+    import json
+    try:
+        with open(_pool_path(session_id), "w", encoding="utf-8") as f:
+            json.dump(pool, f, ensure_ascii=False, default=str)
+    except Exception:
+        pass  # Non-critical — pool will be lost on restart but reports are saved
 
 
 def _get_pool(session_id: str) -> list[dict]:
-    return _pools.get(session_id, [])
+    """Load material pool from disk, or return empty list."""
+    import json, os
+    path = _pool_path(session_id)
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
 
 
 def _save_report(session_id: str, topic: str, html: str):
@@ -370,9 +394,16 @@ async def _generate_report_from_pool(
         max_tokens=8192,
     )
 
+    report_html = ""
     async for chunk in stream:
         if chunk.choices[0].delta.content:
-            yield {"event": "token", "data": chunk.choices[0].delta.content}
+            token = chunk.choices[0].delta.content
+            report_html += token
+            yield {"event": "token", "data": token}
+
+    # Save report
+    if report_html:
+        _save_report(session_id, topic, report_html)
 
 
 def _get_insight_system_prompt() -> str:
