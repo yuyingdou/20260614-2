@@ -1,6 +1,6 @@
 "use client";
 
-import { Pickaxe, FileText, Sparkles } from "lucide-react";
+import { Pickaxe, FileText, Sparkles, Search, Palette } from "lucide-react";
 import { useAppStore, SkillInfo } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -8,11 +8,15 @@ const ICON_MAP: Record<string, React.ReactNode> = {
   pickaxe: <Pickaxe className="w-3 h-3" />,
   "file-text": <FileText className="w-3 h-3" />,
   sparkles: <Sparkles className="w-3 h-3" />,
+  search: <Search className="w-3 h-3" />,
+  palette: <Palette className="w-3 h-3" />,
 };
 
 const SKILL_HINTS: Record<string, string> = {
   "insight-miner": "挖掘痛点",
   "prd-writer": "写PRD",
+  "product-teardown": "拆解产品",
+  "huashu-design": "生成原型",
 };
 
 const DEFAULT_SKILLS: SkillInfo[] = [
@@ -30,20 +34,39 @@ const DEFAULT_SKILLS: SkillInfo[] = [
     triggers: ["PRD", "需求文档"],
     icon: "file-text",
   },
+  {
+    name: "product-teardown",
+    display_name: "产品拆解",
+    description: "六层框架逆向还原AI产品架构",
+    triggers: ["拆解", "分析"],
+    icon: "search",
+  },
+  {
+    name: "huashu-design",
+    display_name: "画书设计",
+    description: "从PRD文档生成高保真HTML产品原型",
+    triggers: ["原型", "设计"],
+    icon: "palette",
+  },
 ];
 
 export default function SkillBar() {
   const skills = useAppStore((s) => s.skills);
   const currentSessionId = useAppStore((s) => s.currentSessionId);
+  const setLastClickedSkill = useAppStore((s) => s.setLastClickedSkill);
 
   const displaySkills = skills.length > 0 ? skills : DEFAULT_SKILLS;
 
   if (!currentSessionId) return null;
 
   const handleSkillClick = (skill: SkillInfo) => {
+    const triggerText = skill.triggers[0] || skill.display_name;
+    // Pass trigger text so ChatInput can update its controlled state
+    setLastClickedSkill(skill.name, triggerText);
+    // Also set DOM value for immediate feedback before React re-render
     const input = document.querySelector("textarea") as HTMLTextAreaElement;
     if (input) {
-      input.value = skill.triggers[0] || skill.display_name;
+      input.value = triggerText;
       input.focus();
     }
   };

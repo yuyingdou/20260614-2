@@ -27,6 +27,18 @@ CATEGORIES = {
         "description": "洞察矿工生成的可视化报告",
         "extensions": [".html"],
     },
+    "teardown": {
+        "name": "产品拆解",
+        "icon": "search",
+        "description": "AI产品逆向工程拆解文档",
+        "extensions": [".md"],
+    },
+    "prototype": {
+        "name": "产品原型",
+        "icon": "palette",
+        "description": "画书设计生成的HTML产品原型",
+        "extensions": [".html"],
+    },
     "general": {
         "name": "其他文档",
         "icon": "folder",

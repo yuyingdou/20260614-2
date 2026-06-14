@@ -4,10 +4,96 @@ import asyncio
 import json
 import re
 import time
+import base64
+import zlib
 import httpx
 from app.config import get_settings
 
 FEISHU_BASE = "https://open.feishu.cn/open-apis"
+
+# ── Mermaid diagram rendering (via kroki.io API) ────
+
+def _encode_mermaid_kroki(code: str) -> str:
+    """Encode mermaid code for kroki.io using zlib + base64url.
+
+    kroki.io URL format: https://kroki.io/mermaid/png/{encoded}
+    where encoded = base64url(zlib_compress(mermaid_code))
+    """
+    compressed = zlib.compress(code.encode("utf-8"), level=9)
+    encoded = base64.urlsafe_b64encode(compressed).decode("ascii").rstrip("=")
+    return encoded
+
+
+def _is_mermaid_block(para: str) -> tuple[bool, str]:
+    """Check if a paragraph is a mermaid code block and extract the code.
+
+    Returns (is_mermaid, mermaid_code) — code is empty string if not mermaid.
+    """
+    if para.startswith("```mermaid") or para.startswith("```mermaid\n"):
+        parts = para.split("\n", 1)
+        code = parts[1].strip() if len(parts) > 1 else ""
+        # Remove trailing ``` if present
+        if code.endswith("```"):
+            code = code[:-3].strip()
+        return True, code
+    return False, ""
+
+
+async def _render_mermaid_image(code: str) -> bytes | None:
+    """Render mermaid code to PNG image via mermaid.ink.
+
+    Returns PNG image bytes, or None if rendering fails.
+    """
+    try:
+        encoded = _encode_mermaid_pako(code)
+        url = f"https://mermaid.ink/img/pako:{encoded}?type=png"
+        async with httpx.AsyncClient(timeout=20) as client:
+            resp = await client.get(url)
+            if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image"):
+                return resp.content
+            return None
+    except Exception:
+        return None
+
+
+async def _upload_image_to_feishu(
+    client: httpx.AsyncClient,
+    headers: dict,
+    image_bytes: bytes,
+    filename: str = "diagram.png",
+) -> str | None:
+    """Upload an image to Feishu and return the image_token.
+
+    Returns image_token string, or None if upload fails.
+    """
+    try:
+        # Feishu image upload API
+        upload_url = f"{FEISHU_BASE}/drive/v1/medias/upload_all"
+        # Use multipart form upload
+        files = {
+            "file": (filename, image_bytes, "image/png"),
+        }
+        upload_headers = {
+            "Authorization": headers["Authorization"],
+            # Don't set Content-Type — httpx sets it for multipart
+        }
+        upload_resp = await client.post(
+            upload_url,
+            headers=upload_headers,
+            files={"file": (filename, image_bytes, "image/png")},
+            data={
+                "file_name": filename,
+                "parent_type": "docx_image",
+                "parent_node": "",  # Will be set by Feishu
+                "size": str(len(image_bytes)),
+            },
+        )
+        upload_data = upload_resp.json()
+        if upload_data.get("code") == 0:
+            return upload_data.get("data", {}).get("file_token", "")
+        return None
+    except Exception:
+        return None
 
 # ── Token cache (avoid regenerating on every request) ──
 _token_cache: dict = {"token": "", "expires_at": 0}
@@ -239,20 +325,57 @@ async def create_feishu_doc(title: str, content: str, content_type: str = "markd
         if not page_block_id:
             raise Exception("Page block not found")
 
-        # Step 3: Prepare content paragraphs
+        # Step 3: Prepare content — handle mermaid diagrams specially
         if content_type == "html":
             paragraphs = _strip_html(content)
+            children = []
+            for para in paragraphs:
+                block = _para_to_block(para, content_type)
+                if block is not None:
+                    children.append(block)
         else:
-            paragraphs = _split_markdown(content)
+            # Parse markdown into paragraphs, then convert mermaid blocks to images
+            raw_paragraphs = _split_markdown(content)
+            children = []
+            mermaid_count = 0
 
-        # Step 4: Build children blocks (process ALL paragraphs)
-        children = []
-        for para in paragraphs:
-            block = _para_to_block(para, content_type)
-            if block is not None:
-                children.append(block)
+            for para in raw_paragraphs:
+                is_mermaid, mermaid_code = _is_mermaid_block(para)
 
-        # Step 5: Add children blocks in batches (with retry)
+                if is_mermaid and mermaid_code.strip():
+                    # ── Render mermaid diagram to image ──
+                    mermaid_count += 1
+                    image_bytes = await _render_mermaid_image(mermaid_code)
+
+                    if image_bytes:
+                        # Upload to Feishu and get image token
+                        image_token = await _upload_image_to_feishu(
+                            client, headers, image_bytes, f"diagram_{mermaid_count}.png"
+                        )
+                        if image_token:
+                            # Create Feishu image block (block_type=27)
+                            children.append({
+                                "block_type": 27,
+                                "image": {
+                                    "token": image_token,
+                                    "width": 800,
+                                    "height": 400,
+                                },
+                            })
+                            continue
+
+                    # If rendering/upload failed, show a placeholder
+                    children.append(_para_to_block(
+                        f"📊 图表 {mermaid_count}（Mermaid格式，请在PM工作台中查看渲染效果）\n{mermaid_code[:300]}",
+                        content_type,
+                    ))
+                else:
+                    # ── Regular text paragraph ──
+                    block = _para_to_block(para, content_type)
+                    if block is not None:
+                        children.append(block)
+
+        # Step 4: Add children blocks in batches (with retry)
         BATCH = 50
         MAX_RETRIES = 3
         blocks_pushed = 0

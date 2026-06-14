@@ -9,22 +9,23 @@ function initMermaid() {
   if (mermaidInitialized) return;
   mermaid.initialize({
     startOnLoad: false,
-    theme: "dark",
+    theme: "base",
     themeVariables: {
-      primaryColor: "#6366f1",
-      primaryTextColor: "#e8eaed",
-      primaryBorderColor: "#4b5563",
-      lineColor: "#818cf8",
-      secondaryColor: "#312e81",
-      tertiaryColor: "#1e1b4b",
-      background: "#0f1117",
-      mainBkg: "#222633",
-      nodeBorder: "#6366f1",
-      clusterBkg: "#1a1d2e",
-      clusterBorder: "#374151",
-      titleColor: "#e8eaed",
-      edgeLabelBackground: "#222633",
-      nodeTextColor: "#e8eaed",
+      // Warm cream/amber palette matching the PM Workbench UI
+      primaryColor: "#fdf3ea",       // accent-bg — warm cream
+      primaryTextColor: "#2d2420",   // text-primary — dark brown
+      primaryBorderColor: "#c8703e", // accent — amber
+      lineColor: "#c8703e",          // accent — amber lines
+      secondaryColor: "#faf7f2",     // bg-cream — lighter cream
+      tertiaryColor: "#f5f0e8",      // bg-paper — warm paper
+      background: "#fffdf9",         // bg-card — off-white
+      mainBkg: "#fdf3ea",            // accent-bg — warm cream
+      nodeBorder: "#d5cdc0",         // border-strong — warm gray
+      clusterBkg: "#faf7f2",         // bg-cream
+      clusterBorder: "#e8e2d8",      // border-thin
+      titleColor: "#2d2420",         // text-primary
+      edgeLabelBackground: "#fffdf9",// bg-card
+      nodeTextColor: "#2d2420",      // text-primary
       fontSize: "14px",
     },
     flowchart: {
@@ -91,19 +92,19 @@ export default function MermaidRenderer({ code, className = "" }: MermaidRendere
 
   if (error) {
     return (
-      <div className="my-4 rounded-xl border border-red-500/30 bg-red-500/5 p-4">
+      <div className="my-4 rounded-xl border border-danger/30 bg-danger-bg/50 p-4">
         <div className="flex items-center gap-2 mb-2">
-          <span className="text-xs font-semibold text-red-400 uppercase tracking-wider">
-            Mermaid Diagram
+          <span className="text-xs font-semibold text-danger uppercase tracking-wider">
+            图表渲染
           </span>
-          <span className="text-[10px] text-red-500/70">Render Error</span>
+          <span className="text-[10px] text-danger/70">渲染错误</span>
         </div>
-        <div className="text-xs text-red-400/80 font-mono mb-3">{error}</div>
+        <div className="text-xs text-danger/80 font-mono mb-3">{error}</div>
         <details>
-          <summary className="text-[10px] text-slate-500 cursor-pointer hover:text-slate-400">
-            View Source
+          <summary className="text-[10px] text-text-muted cursor-pointer hover:text-text-secondary">
+            查看源码
           </summary>
-          <pre className="mt-2 text-[11px] text-slate-400 bg-slate-900 rounded-lg p-3 overflow-x-auto">
+          <pre className="mt-2 text-[11px] text-text-secondary bg-bg-cream rounded-lg p-3 overflow-x-auto border border-border-thin">
             <code>{code}</code>
           </pre>
         </details>
@@ -113,52 +114,51 @@ export default function MermaidRenderer({ code, className = "" }: MermaidRendere
 
   if (!svg) {
     return (
-      <div className="my-4 rounded-xl border border-slate-700 bg-slate-800/50 p-6 flex items-center justify-center">
-        <div className="flex items-center gap-2 text-slate-500 text-sm">
+      <div className="my-4 rounded-xl border border-border-thin bg-cream p-6 flex items-center justify-center">
+        <div className="flex items-center gap-2 text-text-muted text-sm">
           <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
           </svg>
-          Rendering diagram...
+          渲染图表中...
         </div>
       </div>
     );
   }
 
   return (
-    <div className={`my-4 rounded-xl border border-slate-700/50 bg-[#0f1117] overflow-hidden ${className}`}>
+    <div className={`my-4 rounded-xl border border-border-thin bg-bg-card overflow-hidden shadow-sm ${className}`}>
       {/* Header bar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-slate-700/50 bg-slate-800/30">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-border-thin bg-cream/50">
         <div className="flex items-center gap-2">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="2">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c8703e" strokeWidth="2">
             <rect x="3" y="3" width="18" height="18" rx="3" />
             <line x1="7" y1="8" x2="17" y2="8" />
             <line x1="7" y1="12" x2="17" y2="12" />
             <line x1="7" y1="16" x2="12" y2="16" />
           </svg>
-          <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-            Mermaid Diagram
+          <span className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">
+            架构图
           </span>
         </div>
         <button
           onClick={() => {
-            // Expand/collapse the diagram
             const el = containerRef.current?.querySelector(".mermaid-svg-container") as HTMLElement;
             if (el) {
               el.style.maxHeight = el.style.maxHeight === "none" ? "600px" : "none";
             }
           }}
-          className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors"
-          title="Toggle expand"
+          className="text-[10px] text-text-muted hover:text-accent transition-colors"
+          title="展开/收起"
         >
-          Expand
+          展开
         </button>
       </div>
 
       {/* SVG container */}
       <div
         ref={containerRef}
-        className="mermaid-svg-container p-4 flex justify-center overflow-auto"
+        className="mermaid-svg-container p-4 flex justify-center overflow-auto bg-white/50"
         style={{ maxHeight: "600px" }}
         dangerouslySetInnerHTML={{ __html: svg }}
       />

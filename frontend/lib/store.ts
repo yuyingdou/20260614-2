@@ -53,7 +53,7 @@ interface AppState {
   skills: SkillInfo[];
 
   // Work Panel
-  activePanelView: "source" | "prd-tree" | "insight" | "files" | null;
+  activePanelView: "source" | "prd-tree" | "insight" | "teardown" | "prototype" | "files" | null;
   panelData: any;
 
   // Documents
@@ -63,6 +63,11 @@ interface AppState {
   setDocuments: (docs: any[]) => void;
   setDocumentCategories: (cats: Record<string, any>) => void;
   setSelectedDocContent: (content: string | null) => void;
+
+  // Skill hint (shown in chat input after clicking a skill)
+  lastClickedSkill: string | null;
+  lastClickedSkillTrigger: string;
+  setLastClickedSkill: (skill: string | null, trigger?: string) => void;
 
   // UI
   sidebarOpen: boolean;
@@ -77,7 +82,7 @@ interface AppState {
   setStreamingSkill: (skill: string | null) => void;
   stopStreaming: () => void;
   setSkills: (skills: SkillInfo[]) => void;
-  setActivePanel: (view: "source" | "prd-tree" | "insight" | null, data?: any) => void;
+  setActivePanel: (view: "source" | "prd-tree" | "insight" | "teardown" | "prototype" | "files" | null, data?: any) => void;
   toggleSidebar: () => void;
   createLocalSession: () => string;
 }
@@ -95,6 +100,9 @@ export const useAppStore = create<AppState>((set) => ({
   documents: [],
   documentCategories: {},
   selectedDocContent: null,
+  lastClickedSkill: null,
+  lastClickedSkillTrigger: "",
+  setLastClickedSkill: (skill, trigger) => set({ lastClickedSkill: skill, lastClickedSkillTrigger: trigger || "" }),
   sidebarOpen: true,
 
   setSessions: (sessions) => set({ sessions }),

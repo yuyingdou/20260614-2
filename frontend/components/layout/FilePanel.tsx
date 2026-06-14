@@ -12,6 +12,7 @@ import {
   Clock,
   Eye,
   Send,
+  Monitor,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -25,10 +26,13 @@ import {
   type CategoryInfo,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import MermaidRenderer, { parseMermaidSegments } from "@/components/chat/MermaidRenderer";
 
 const CATEGORY_ICONS: Record<string, string> = {
   prd: "📄",
   insight: "📊",
+  teardown: "🔍",
+  prototype: "🎨",
   general: "📁",
 };
 
@@ -142,7 +146,7 @@ export default function FilePanel() {
               </div>
               <p className="text-xs text-text-muted">暂无文档</p>
               <p className="text-[10px] text-text-muted mt-1.5 max-w-[180px] mx-auto leading-relaxed">
-                使用洞察矿工或 PRD 写作者生成文档后会自动出现在这里
+                使用洞察矿工、PRD写作者、产品拆解或画书设计生成文档后会自动出现在这里
               </p>
             </div>
           ) : (
@@ -235,6 +239,22 @@ export default function FilePanel() {
                   {selectedDoc.filename}
                 </span>
                 <div className="flex items-center gap-2">
+                  {/* Open prototype button — only for HTML files */}
+                  {selectedDocContent && (selectedDoc.id.endsWith(".html") || selectedDoc.category === "prototype") && (
+                    <button
+                      onClick={() => {
+                        const blob = new Blob([selectedDocContent], { type: "text/html" });
+                        const url = URL.createObjectURL(blob);
+                        window.open(url, "_blank");
+                        setTimeout(() => URL.revokeObjectURL(url), 2000);
+                      }}
+                      className="text-[11px] text-accent hover:text-accent-dim flex items-center gap-1 shrink-0 font-medium transition-colors"
+                      title="在新窗口打开HTML原型"
+                    >
+                      <Monitor className="w-3 h-3" />
+                      打开原型
+                    </button>
+                  )}
                   <button
                     onClick={async () => {
                       try {
@@ -258,16 +278,65 @@ export default function FilePanel() {
                   </button>
                 </div>
               </div>
-              {/* Content */}
-              <div className="markdown-body text-xs">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {selectedDocContent || ""}
-                </ReactMarkdown>
+              {/* Content: live preview for HTML prototypes, markdown for others */}
+              <div className="text-xs">
+                {selectedDocContent && (selectedDoc.id.endsWith(".html") || selectedDoc.category === "prototype") ? (
+                  <div className="rounded-lg overflow-hidden border border-border-thin shadow-sm">
+                    <div className="bg-cream px-3 py-1.5 border-b border-border-thin flex items-center gap-2">
+                      <Monitor className="w-3 h-3 text-accent" />
+                      <span className="text-[10px] text-text-secondary font-medium">原型预览</span>
+                      <span className="text-[9px] text-text-muted ml-auto">缩放: {selectedDoc.filename}</span>
+                    </div>
+                    <iframe
+                      srcDoc={selectedDocContent}
+                      className="w-full border-0 bg-white"
+                      style={{ minHeight: "500px", height: "70vh" }}
+                      sandbox="allow-scripts allow-same-origin"
+                      title={selectedDoc.filename}
+                    />
+                  </div>
+                ) : (
+                  <div className="markdown-body">
+                    <DocumentContentRenderer content={selectedDocContent || ""} />
+                  </div>
+                )}
               </div>
             </div>
           ) : null}
         </div>
       </div>
     </div>
+  );
+}
+
+/* ── Document content renderer with Mermaid support ── */
+
+function DocumentContentRenderer({ content }: { content: string }) {
+  const segments = parseMermaidSegments(content);
+
+  // Simple markdown-only render path (no mermaid blocks)
+  if (segments.length === 1 && segments[0].type === "markdown") {
+    return (
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+    );
+  }
+
+  // Mixed markdown + mermaid: render each segment
+  return (
+    <>
+      {segments.map((seg, i) => {
+        if (seg.type === "mermaid") {
+          return <MermaidRenderer key={i} code={seg.content} />;
+        }
+        if (seg.content.trim()) {
+          return (
+            <div key={i}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{seg.content}</ReactMarkdown>
+            </div>
+          );
+        }
+        return null;
+      })}
+    </>
   );
 }

@@ -277,3 +277,97 @@ export async function uploadFile(file: File): Promise<any> {
   if (!res.ok) throw new Error("Upload failed");
   return res.json();
 }
+
+/** Upload a PRD file and stream prototype generation via SSE. */
+export async function uploadPrdAndGenerate(
+  file: File,
+  sessionId: string,
+  callbacks: SSECallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const url = `${API_BASE}/api/upload/prd?session_id=${encodeURIComponent(sessionId)}`;
+  const response = await fetch(url, {
+    method: "POST",
+    body: formData,
+    signal,
+  });
+
+  if (!response.ok) {
+    callbacks.onError(`Upload failed: HTTP ${response.status}`);
+    return;
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    callbacks.onError("No response body");
+    return;
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    let done: boolean | undefined;
+    let value: Uint8Array | undefined;
+    try {
+      const result = await reader.read();
+      done = result.done;
+      value = result.value;
+    } catch {
+      break;
+    }
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+
+    let currentEvent = "";
+    for (const line of lines) {
+      if (line.startsWith("event: ")) {
+        currentEvent = line.slice(7).trim();
+      } else if (line.startsWith("data: ")) {
+        const rawData = line.slice(6);
+        try {
+          const parsed = JSON.parse(rawData);
+          const eventType = parsed.event || currentEvent;
+          const eventData = parsed.data;
+
+          switch (eventType) {
+            case "token":
+              callbacks.onToken(eventData || "");
+              break;
+            case "tool_start":
+              callbacks.onToolStart(eventData || "");
+              break;
+            case "tool_progress":
+              callbacks.onToolProgress(eventData || "");
+              break;
+            case "tool_result":
+              callbacks.onToolResult(
+                typeof eventData === "string" ? JSON.parse(eventData) : eventData
+              );
+              break;
+            case "error":
+              callbacks.onError(eventData || "Unknown error");
+              break;
+            case "done":
+              callbacks.onDone();
+              break;
+          }
+        } catch {
+          if (currentEvent === "token") {
+            callbacks.onToken(rawData);
+          }
+        }
+      }
+    }
+  }
+
+  if (!signal?.aborted) {
+    callbacks.onDone();
+  }
+}

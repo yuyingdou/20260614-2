@@ -7,7 +7,7 @@ import { Message, useAppStore } from "@/lib/store";
 import { renderContentWithSources } from "./SourceIndex";
 import MermaidRenderer, { parseMermaidSegments } from "./MermaidRenderer";
 import { cn } from "@/lib/utils";
-import { Bot, User, ExternalLink, Maximize2, Minimize2, Send } from "lucide-react";
+import { Bot, User, ExternalLink, Maximize2, Minimize2, Send, Check, AlertCircle } from "lucide-react";
 import { pushContentToFeishu } from "@/lib/api";
 
 interface MessageBubbleProps {
@@ -291,7 +291,79 @@ export default function MessageBubble({ message, isStreaming, fullWidth }: Messa
         ) : (
           <AssistantContent content={message.content} isStreaming={isStreaming} />
         )}
+
+        {/* ── Push-to-Feishu action bar (assistant messages only, not during streaming, not HTML reports) ── */}
+        {!isUser && !isStreaming && !isHtml && !isStreamingHtml && message.content.length > 50 && (
+          <PushToFeishuBar content={message.content} />
+        )}
       </div>
+    </div>
+  );
+}
+
+/* ── Push-to-Feishu inline action ── */
+
+function PushToFeishuBar({ content }: { content: string }) {
+  const [status, setStatus] = useState<"idle" | "pushing" | "done" | "error">("idle");
+  const [url, setUrl] = useState<string | null>(null);
+
+  const handlePush = async () => {
+    setStatus("pushing");
+    setUrl(null);
+    try {
+      const title = (
+        (content.match(/^# (.+)/m)?.[1]) ||
+        "AI 产品经理工作台 - " + new Date().toLocaleDateString("zh-CN")
+      ).slice(0, 80);
+      const result = await pushContentToFeishu(title, content, "markdown");
+      if (result.success && result.url) {
+        setUrl(result.url);
+        setStatus("done");
+      } else {
+        setStatus("error");
+      }
+    } catch {
+      setStatus("error");
+    }
+  };
+
+  return (
+    <div className="mt-2.5 pt-2.5 border-t border-border-thin/60 flex items-center gap-2">
+      <button
+        onClick={handlePush}
+        disabled={status === "pushing"}
+        className={cn(
+          "flex items-center gap-1 text-[11px] font-medium rounded-md px-2 py-1 transition-all duration-200",
+          status === "done"
+            ? "bg-success-bg text-success"
+            : "text-text-muted hover:text-accent hover:bg-accent-bg"
+        )}
+      >
+        {status === "pushing" ? (
+          <Send className="w-3 h-3 animate-pulse" />
+        ) : status === "done" ? (
+          <Check className="w-3 h-3" />
+        ) : status === "error" ? (
+          <AlertCircle className="w-3 h-3" />
+        ) : (
+          <Send className="w-3 h-3" />
+        )}
+        {status === "pushing" ? "推送中..." : status === "done" ? "已推送" : status === "error" ? "重试" : "推送到飞书"}
+      </button>
+      {url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[11px] text-info hover:underline flex items-center gap-1"
+        >
+          <ExternalLink className="w-2.5 h-2.5" />
+          打开飞书文档
+        </a>
+      )}
+      {status === "error" && (
+        <span className="text-[10px] text-danger/70">推送失败，点击重试</span>
+      )}
     </div>
   );
 }
